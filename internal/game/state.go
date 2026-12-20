@@ -3,7 +3,11 @@
 // n'envoie que des intentions, jamais des resultats.
 package game
 
-import "time"
+import (
+	"time"
+
+	"github.com/najibyla/dinoCardGame/internal/protocol"
+)
 
 // Seat designe une place a la table. Une partie en compte exactement deux
 // au jalon 2 ; le type existe pour rendre les index explicites.
@@ -26,15 +30,10 @@ const (
 	PhaseFinished Phase = "finished" // un vainqueur est connu
 )
 
-// Card est la representation minimale d'une carte cote serveur. Les
-// illustrations et les animations restent cote client : le serveur ne
-// manipule que ce dont les regles ont besoin.
-type Card struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Attack int    `json:"attack"`
-	Health int    `json:"health"`
-}
+// Card est l'exemplaire de carte en jeu. C'est un alias du type reseau :
+// le serveur et le client manipulent exactement la meme structure, ce qui
+// supprime toute conversion et toute divergence possible entre les deux.
+type Card = protocol.Card
 
 // Player regroupe tout ce que le serveur sait d'un joueur.
 type Player struct {
@@ -55,8 +54,11 @@ type State struct {
 	Phase   Phase            `json:"phase"`
 	Turn    Seat             `json:"turn"`
 	Players map[Seat]*Player `json:"players"`
-	Deck    []Card           `json:"-"` // jamais envoye : le connaitre serait tricher
-	Winner  *Seat            `json:"winner,omitempty"`
+	// Deck n'est jamais serialise : connaitre l'ordre de la pioche
+	// permettrait de predire les tirages, ce qui est la triche la plus
+	// difficile a detecter apres coup.
+	Deck   *Deck `json:"-"`
+	Winner *Seat `json:"winner,omitempty"`
 }
 
 // NewState cree une partie vide, en attente de joueurs.
@@ -96,37 +98,42 @@ func (s *State) NextTurn() {
 // seulement le nombre de cartes de son adversaire. C'est ici que se joue
 // l'essentiel de la lutte contre la triche — un client modifie ne peut pas
 // afficher ce que le serveur ne lui a jamais envoye.
-func (s *State) ViewFor(seat Seat) map[string]any {
-	view := map[string]any{
-		"room":  s.Room,
-		"phase": s.Phase,
-		"turn":  s.Turn,
-		"you":   seat,
+func (s *State) ViewFor(seat Seat) protocol.StateView {
+	view := protocol.StateView{
+		Room:    s.Room,
+		Phase:   string(s.Phase),
+		Turn:    int(s.Turn),
+		You:     int(seat),
+		Players: make([]protocol.PlayerView, 0, MaxSeats),
 	}
 	if s.Winner != nil {
-		view["winner"] = *s.Winner
+		w := int(*s.Winner)
+		view.Winner = &w
 	}
 
-	players := make([]map[string]any, 0, MaxSeats)
 	for other := SeatOne; other < MaxSeats; other++ {
 		p, ok := s.Players[other]
 		if !ok {
 			continue
 		}
-		entry := map[string]any{
-			"id":        p.ID,
-			"name":      p.Name,
-			"seat":      p.Seat,
-			"board":     p.Board,
-			"connected": p.Connected,
-			"hand_size": len(p.Hand),
+		entry := protocol.PlayerView{
+			ID:        p.ID,
+			Name:      p.Name,
+			Seat:      int(p.Seat),
+			Board:     p.Board,
+			Connected: p.Connected,
+			HandSize:  len(p.Hand),
 		}
 		if other == seat {
-			entry["hand"] = p.Hand // seul le proprietaire voit sa main
+			// Seul le proprietaire recoit le contenu de sa main.
+			hand := p.Hand
+			if hand == nil {
+				hand = []Card{}
+			}
+			entry.Hand = &hand
 		}
-		players = append(players, entry)
+		view.Players = append(view.Players, entry)
 	}
-	view["players"] = players
 	return view
 }
 

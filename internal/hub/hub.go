@@ -26,13 +26,16 @@ const codeLength = 4
 type Hub struct {
 	mu    sync.Mutex
 	rooms map[string]*game.Room
+	rules game.Rules
 	log   *slog.Logger
 }
 
-// New cree un hub vide.
-func New(log *slog.Logger) *Hub {
+// New cree un hub vide. Les regles, paquet compris, sont les memes pour
+// toutes les parties ouvertes par ce hub.
+func New(log *slog.Logger, rules game.Rules) *Hub {
 	return &Hub{
 		rooms: make(map[string]*game.Room),
+		rules: rules,
 		log:   log,
 	}
 }
@@ -52,7 +55,7 @@ func (h *Hub) Create() (*game.Room, error) {
 		if _, taken := h.rooms[code]; taken {
 			continue
 		}
-		room := game.NewRoom(code, h.log)
+		room := game.NewRoom(code, h.rules, h.log)
 		h.rooms[code] = room
 		h.log.Info("salon cree", "room", code, "total", len(h.rooms))
 		return room, nil

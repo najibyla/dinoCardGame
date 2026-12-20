@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/najibyla/dinoCardGame/internal/game"
 	"github.com/najibyla/dinoCardGame/internal/hub"
 	"github.com/najibyla/dinoCardGame/internal/protocol"
 )
@@ -30,7 +31,7 @@ func startServer(t *testing.T) string {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
-	srv := NewServer(hub.New(log), log)
+	srv := NewServer(hub.New(log, game.Rules{}), log)
 	ready := make(chan struct{})
 	go func() {
 		close(ready)

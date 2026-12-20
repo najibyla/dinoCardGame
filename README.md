@@ -39,29 +39,64 @@ Requires Go 1.25 or later.
 ```bash
 git clone https://github.com/najibyla/dinoCardGame.git
 cd dinoCardGame
-go run ./cmd/server -addr :7777
+make build
 ```
 
-Then connect two clients. Any TCP tool works — the protocol is one JSON object
-per line:
+Three terminals — one server, two players:
 
 ```bash
-# terminal 1 — creates a room and prints its code
-printf '{"type":"join","payload":{"name":"alice"}}\n' | nc localhost 7777
-
-# terminal 2 — joins with that code
-printf '{"type":"join","payload":{"name":"bob","room":"X7K2"}}\n' | nc localhost 7777
+./bin/server                              # listens on :7777
+./bin/client -name alice                  # creates a room, prints its code
+./bin/client -name bob -room XXXX         # joins it
 ```
+
+Prefer `./bin/server` over `go run`: `go run` compiles to a temporary binary
+and launches it as a child, so killing the parent leaves the child holding the
+port.
 
 ## Usage
 
 ### Running the server
 
 ```bash
-go run ./cmd/server -addr :7777      # listen address
-go run ./cmd/server -debug           # verbose logs
-make run                             # the same, shorter
+./bin/server -addr :7777                  # listen address
+./bin/server -deck decks/sample.json      # which deck to load
+./bin/server -hand 5                      # cards dealt to each player
+./bin/server -debug                       # verbose logs
 ```
+
+The deck is read once at startup, so an unreadable file stops the server
+immediately instead of failing at the first match. Each room gets its own
+shuffled copy.
+
+### The terminal client
+
+```bash
+./bin/client -name alice                  # create a room
+./bin/client -name bob -room CH3R         # join one
+```
+
+```
+  Salon CH3R   VOTRE TOUR
+  ──────────────────────────────────────────────────────────
+  alice        connecte   main : 5 cartes, contenu inconnu
+  plateau : Pack Leader
+  ──────────────────────────────────────────────────────────
+  bob (vous)
+  plateau : —
+
+   [1] River Forager      force 1   nourriture 2
+   [2] Stone Carver       force 2   ami 3
+   [3] Fire Keeper        force 2   nourriture 3
+
+  jouer <n>   passer   ping   quitter
+```
+
+Commands: `jouer <n>`, `passer`, `ping`, `quitter`.
+
+The client is deliberately thin — it renders exactly what the server sends and
+nothing else. That is what makes `main : 5 cartes, contenu inconnu` visible:
+the opponent's hand is not hidden by the display, it never arrives.
 
 The server shuts down cleanly on `Ctrl+C` or `SIGTERM`: the listener closes and
 matches in progress are allowed to finish.
@@ -116,6 +151,8 @@ let a stranger walk into a private match. The alphabet omits `I`, `O`, `0` and
 | Path | Role |
 |---|---|
 | `cmd/server/` | entry point, flags, signal handling |
+| `cmd/client/` | terminal client, also used to exercise the server |
+| `decks/` | deck files; `sample.json` is a small invented one |
 | `internal/protocol/` | message types and two-stage JSON decoding |
 | `internal/transport/` | line-delimited JSON over TCP, and the listener |
 | `internal/hub/` | room registry and code generation |
@@ -157,11 +194,19 @@ Fork the repository and open a pull request against `main`. Anything that
 changes the protocol needs three things in the same change: the table in this
 README, a test in `internal/transport`, and a matching change on the client.
 
+## Decks
+
+The server knows no cards of its own. Cards are **data**, loaded from a JSON
+file at startup — see [`decks/README.md`](decks/README.md). Changing the game
+means changing the file, not recompiling, and decks derived from published
+games stay out of version control.
+
 ## Status
 
-Milestone 2 of 5: rooms, seating, turn order and authoritative card play are in
-place. Still to come: porting the card powers from the Lua client, reconnection
-after a dropped socket, and deployment.
+Milestone 3 of 5: rooms, seating, turn order, authoritative card play, deck
+loading, shuffling and dealing are in place, and a terminal client plays
+against the server. Still to come: card powers, reconnection after a dropped
+socket, and deployment.
 
 ## License
 

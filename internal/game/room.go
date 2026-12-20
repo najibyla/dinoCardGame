@@ -58,13 +58,17 @@ type Room struct {
 	leaves   chan leaveRequest
 	done     chan struct{}
 
-	log *slog.Logger
+	rules Rules
+	log   *slog.Logger
 }
 
-// NewRoom cree une salle et demarre sa goroutine.
-func NewRoom(code string, log *slog.Logger) *Room {
+// NewRoom cree une salle et demarre sa goroutine. La salle recoit sa
+// propre copie melangee du paquet : deux parties simultanees ne doivent
+// pas se disputer les memes cartes.
+func NewRoom(code string, rules Rules, log *slog.Logger) *Room {
 	r := &Room{
 		Code:     code,
+		rules:    rules,
 		state:    NewState(code),
 		clients:  make(map[Seat]Client, MaxSeats),
 		commands: make(chan Command, 16),
@@ -72,6 +76,15 @@ func NewRoom(code string, log *slog.Logger) *Room {
 		leaves:   make(chan leaveRequest, MaxSeats),
 		done:     make(chan struct{}),
 		log:      log.With("room", code),
+	}
+	if rules.Deck != nil {
+		r.state.Deck = rules.Deck.Copy()
+		if err := r.state.Deck.Shuffle(); err != nil {
+			// Un melange rate signifie que crypto/rand est indisponible :
+			// jouer avec une pioche previsible serait pire que refuser.
+			r.log.Error("melange impossible", "err", err)
+			r.state.Deck = nil
+		}
 	}
 	go r.run()
 	return r
@@ -160,6 +173,7 @@ func (r *Room) handleJoin(req joinRequest) {
 
 	// La partie demarre d'elle-meme des que la table est pleine.
 	if len(r.state.Players) == MaxSeats {
+		r.dealOpeningHands()
 		r.state.Phase = PhasePlaying
 	}
 
@@ -199,6 +213,9 @@ func (r *Room) handleCommand(cmd Command) {
 			r.refuse(cmd.Seat, "not_your_turn")
 			return
 		}
+		// Piocher a la fin de son tour, pas au debut du suivant : le
+		// joueur voit sa nouvelle carte pendant que l'adversaire reflechit.
+		r.drawFor(cmd.Seat, 1)
 		r.state.NextTurn()
 		r.broadcastState()
 
@@ -241,6 +258,35 @@ func (r *Room) handlePlayCard(cmd Command) {
 	player.Hand = append(player.Hand[:idx], player.Hand[idx+1:]...)
 	player.Board = append(player.Board, card)
 	r.broadcastState()
+}
+
+// dealOpeningHands distribue la main de depart a chaque joueur, a tour de
+// role plutot que main par main — comme on distribue a une vraie table, et
+// pour qu'une pioche trop courte penalise les deux joueurs egalement.
+func (r *Room) dealOpeningHands() {
+	if r.state.Deck == nil || r.rules.HandSize <= 0 {
+		return
+	}
+	for i := 0; i < r.rules.HandSize; i++ {
+		for seat := SeatOne; seat < MaxSeats; seat++ {
+			r.drawFor(seat, 1)
+		}
+	}
+	r.log.Info("mains distribuees", "hand", r.rules.HandSize, "deck_left", r.state.Deck.Len())
+}
+
+// drawFor fait piocher un joueur. Une pioche epuisee est signalee une fois
+// et n'interrompt pas la partie.
+func (r *Room) drawFor(seat Seat, n int) {
+	player := r.state.Players[seat]
+	if player == nil || r.state.Deck == nil {
+		return
+	}
+	drawn := r.state.Deck.DrawN(n)
+	if len(drawn) < n {
+		r.log.Info("pioche epuisee", "seat", int(seat), "demande", n, "obtenu", len(drawn))
+	}
+	player.Hand = append(player.Hand, drawn...)
 }
 
 func (r *Room) refuse(seat Seat, reason string) {

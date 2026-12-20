@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/najibyla/dinoCardGame/internal/game"
 )
 
 func testLogger() *slog.Logger {
@@ -14,7 +16,7 @@ func testLogger() *slog.Logger {
 
 // Un salon cree doit etre retrouvable par son code.
 func TestCreateThenGet(t *testing.T) {
-	h := New(testLogger())
+	h := New(testLogger(), game.Rules{})
 	room, err := h.Create()
 	if err != nil {
 		t.Fatalf("Create a echoue : %v", err)
@@ -31,7 +33,7 @@ func TestCreateThenGet(t *testing.T) {
 
 // Un joueur qui tape son code en minuscules doit arriver au bon endroit.
 func TestGetIsCaseInsensitive(t *testing.T) {
-	h := New(testLogger())
+	h := New(testLogger(), game.Rules{})
 	room, _ := h.Create()
 	defer room.Close()
 
@@ -45,7 +47,7 @@ func TestGetIsCaseInsensitive(t *testing.T) {
 
 // Un code inconnu ne doit rien renvoyer.
 func TestGetUnknown(t *testing.T) {
-	h := New(testLogger())
+	h := New(testLogger(), game.Rules{})
 	if _, ok := h.Get("ZZZZ"); ok {
 		t.Error("un code inexistant a ete resolu")
 	}
@@ -53,7 +55,7 @@ func TestGetUnknown(t *testing.T) {
 
 // Supprimer un salon le retire du registre.
 func TestRemove(t *testing.T) {
-	h := New(testLogger())
+	h := New(testLogger(), game.Rules{})
 	room, _ := h.Create()
 	h.Remove(room.Code)
 
@@ -68,7 +70,7 @@ func TestRemove(t *testing.T) {
 // Les codes doivent etre uniques, y compris sous creations concurrentes :
 // c'est la raison d'etre du mutex du hub.
 func TestConcurrentCreateProducesUniqueCodes(t *testing.T) {
-	h := New(testLogger())
+	h := New(testLogger(), game.Rules{})
 	const n = 50
 
 	var wg sync.WaitGroup

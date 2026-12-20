@@ -1,6 +1,9 @@
 package game
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 // Les places se remplissent dans l'ordre, puis la table est pleine.
 func TestFreeSeat(t *testing.T) {
@@ -60,19 +63,49 @@ func TestViewForHidesOpponentHand(t *testing.T) {
 	s.Players[SeatTwo] = &Player{ID: "p1", Seat: SeatTwo, Hand: []Card{{ID: "secret"}}}
 
 	view := s.ViewFor(SeatOne)
-	players, ok := view["players"].([]map[string]any)
-	if !ok || len(players) != 2 {
-		t.Fatalf("vue inattendue : %+v", view["players"])
+	if len(view.Players) != MaxSeats {
+		t.Fatalf("vue a %d joueurs, attendu %d", len(view.Players), MaxSeats)
+	}
+	if view.You != int(SeatOne) {
+		t.Errorf("You = %d, attendu %d", view.You, SeatOne)
 	}
 
-	if _, has := players[0]["hand"]; !has {
-		t.Error("le joueur 1 devrait voir sa propre main")
+	me, them := view.Players[0], view.Players[1]
+	if me.Hand == nil || len(*me.Hand) != 2 {
+		t.Error("le joueur 1 devrait voir ses deux cartes")
 	}
-	if _, has := players[1]["hand"]; has {
+	if them.Hand != nil {
 		t.Error("la main de l'adversaire ne doit jamais etre envoyee")
 	}
-	if players[1]["hand_size"] != 1 {
-		t.Errorf("hand_size adverse = %v, attendu 1", players[1]["hand_size"])
+	if them.HandSize != 1 {
+		t.Errorf("HandSize adverse = %d, attendu 1", them.HandSize)
+	}
+}
+
+// Le champ hand doit disparaitre du JSON pour l'adversaire, et valoir []
+// pour soi-meme : c'est la difference entre "tu ne sais pas" et "sa main
+// est vide".
+func TestViewForJSONOmitsOpponentHand(t *testing.T) {
+	s := NewState("TEST")
+	s.Phase = PhasePlaying
+	s.Players[SeatOne] = &Player{ID: "p0", Seat: SeatOne}
+	s.Players[SeatTwo] = &Player{ID: "p1", Seat: SeatTwo}
+
+	raw, err := json.Marshal(s.ViewFor(SeatOne))
+	if err != nil {
+		t.Fatalf("serialisation : %v", err)
+	}
+	var decoded struct {
+		Players []map[string]json.RawMessage `json:"players"`
+	}
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("relecture : %v", err)
+	}
+	if _, ok := decoded.Players[0]["hand"]; !ok {
+		t.Error("le champ hand devrait etre present pour soi-meme, meme vide")
+	}
+	if _, ok := decoded.Players[1]["hand"]; ok {
+		t.Error("le champ hand ne devrait pas apparaitre pour l'adversaire")
 	}
 }
 

@@ -113,3 +113,46 @@ func IsClientType(t Type) bool {
 		return false
 	}
 }
+
+// --- la vue d'un joueur sur la partie ---
+
+// Card est un exemplaire de carte tel qu'il circule sur le reseau. Le type
+// vit dans protocol parce que c'est avant tout une forme de message : le
+// serveur et le client doivent s'accorder dessus, et le client ne doit pas
+// avoir a deviner les noms de champs.
+type Card struct {
+	ID    string `json:"id"`
+	DefID string `json:"def_id"`
+	Name  string `json:"name"`
+
+	Strength int `json:"strength"`
+	CostFood int `json:"cost_food,omitempty"`
+	CostAmi  int `json:"cost_ami,omitempty"`
+}
+
+// PlayerView est ce qu'un joueur apprend sur un participant, lui-meme
+// inclus.
+type PlayerView struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Seat      int    `json:"seat"`
+	Board     []Card `json:"board"`
+	Connected bool   `json:"connected"`
+	HandSize  int    `json:"hand_size"`
+
+	// Hand est un pointeur et non une tranche : seul son proprietaire doit
+	// recevoir ce champ, et un pointeur nil disparait du JSON alors qu'une
+	// tranche vide produirait "hand":[]. La difference est exactement
+	// celle entre "tu ne sais pas" et "sa main est vide".
+	Hand *[]Card `json:"hand,omitempty"`
+}
+
+// StateView est l'etat tel qu'un joueur donne a le droit de le voir.
+type StateView struct {
+	Room    string       `json:"room"`
+	Phase   string       `json:"phase"`
+	Turn    int          `json:"turn"`
+	You     int          `json:"you"`
+	Players []PlayerView `json:"players"`
+	Winner  *int         `json:"winner,omitempty"`
+}

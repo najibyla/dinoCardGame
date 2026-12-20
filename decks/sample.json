@@ -1,0 +1,12 @@
+{
+  "name": "Sample deck",
+  "cards": [
+    { "id": "fern",      "name": "Fern Gatherer",  "qty": 4, "strength": 0, "cost_ami": 1 },
+    { "id": "scout",     "name": "Valley Scout",   "qty": 3, "strength": 1, "cost_ami": 2 },
+    { "id": "forager",   "name": "River Forager",  "qty": 3, "strength": 1, "cost_food": 2 },
+    { "id": "stonecarver","name": "Stone Carver",  "qty": 2, "strength": 2, "cost_ami": 3 },
+    { "id": "firekeeper","name": "Fire Keeper",    "qty": 2, "strength": 2, "cost_food": 3 },
+    { "id": "packleader","name": "Pack Leader",    "qty": 1, "strength": 3, "cost_ami": 4 },
+    { "id": "elder",     "name": "Clan Elder",     "qty": 1, "strength": 3, "cost_food": 4 }
+  ]
+}

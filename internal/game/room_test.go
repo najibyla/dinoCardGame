@@ -3,6 +3,7 @@ package game
 import (
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,13 +75,30 @@ func (f *fakeClient) awaitState(t *testing.T, cond func(map[string]any) bool) ma
 	}
 }
 
+// testRules fournit un paquet minuscule et une main de 2 cartes : assez
+// pour verifier la distribution, assez petit pour epuiser la pioche a
+// volonte.
+func testRules() Rules {
+	deck, err := LoadDeck(strings.NewReader(`{
+		"name": "test",
+		"cards": [
+			{"id": "alpha", "name": "Alpha", "qty": 3, "strength": 1},
+			{"id": "beta",  "name": "Beta",  "qty": 3, "strength": 2}
+		]
+	}`))
+	if err != nil {
+		panic(err) // un paquet de test invalide est une erreur de programmation
+	}
+	return Rules{Deck: deck, HandSize: 2}
+}
+
 func testLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
 // Deux joueurs entrent, la partie passe d'elle-meme en phase playing.
 func TestRoomStartsWhenFull(t *testing.T) {
-	room := NewRoom("TEST", testLogger())
+	room := NewRoom("TEST", testRules(), testLogger())
 	defer room.Close()
 
 	c1, c2 := newFakeClient(), newFakeClient()
@@ -107,7 +125,7 @@ func TestRoomStartsWhenFull(t *testing.T) {
 
 // La table ne contient que deux places.
 func TestRoomRejectsThirdPlayer(t *testing.T) {
-	room := NewRoom("TEST", testLogger())
+	room := NewRoom("TEST", testRules(), testLogger())
 	defer room.Close()
 
 	_, _, _ = room.Join("alice", newFakeClient())
@@ -121,7 +139,7 @@ func TestRoomRejectsThirdPlayer(t *testing.T) {
 // Jouer hors de son tour doit etre refuse, et l'erreur n'aller qu'au
 // fautif.
 func TestPlayCardOutOfTurnIsRefused(t *testing.T) {
-	room := NewRoom("TEST", testLogger())
+	room := NewRoom("TEST", testRules(), testLogger())
 	defer room.Close()
 
 	c1, c2 := newFakeClient(), newFakeClient()
@@ -143,7 +161,7 @@ func TestPlayCardOutOfTurnIsRefused(t *testing.T) {
 // Le controle central contre la triche : annoncer une carte qu'on n'a pas
 // doit etre refuse, meme pendant son propre tour.
 func TestPlayCardNotInHandIsRefused(t *testing.T) {
-	room := NewRoom("TEST", testLogger())
+	room := NewRoom("TEST", testRules(), testLogger())
 	defer room.Close()
 
 	c1 := newFakeClient()
@@ -162,7 +180,7 @@ func TestPlayCardNotInHandIsRefused(t *testing.T) {
 
 // Passer son tour donne la main a l'adversaire.
 func TestEndTurnPassesTurn(t *testing.T) {
-	room := NewRoom("TEST", testLogger())
+	room := NewRoom("TEST", testRules(), testLogger())
 	defer room.Close()
 
 	c1 := newFakeClient()
@@ -181,7 +199,7 @@ func TestEndTurnPassesTurn(t *testing.T) {
 // Un ping recoit un pong : le maintien de connexion fonctionne meme avant
 // que la partie ne commence.
 func TestPingPong(t *testing.T) {
-	room := NewRoom("TEST", testLogger())
+	room := NewRoom("TEST", testRules(), testLogger())
 	defer room.Close()
 
 	c1 := newFakeClient()
@@ -190,4 +208,132 @@ func TestPingPong(t *testing.T) {
 	env, _ := protocol.Encode(protocol.TypePing, nil)
 	_ = room.Submit(Command{Seat: seat1, Message: env})
 	c1.await(t, protocol.TypePong)
+}
+
+// Au demarrage, chaque joueur recoit sa main et la pioche diminue
+// d'autant. C'est le jalon 3 : hand_size cesse d'etre a zero.
+func TestOpeningHandsAreDealt(t *testing.T) {
+	rules := testRules()
+	total := rules.Deck.Len()
+
+	room := NewRoom("TEST", rules, testLogger())
+	defer room.Close()
+
+	c1, c2 := newFakeClient(), newFakeClient()
+	_, _, _ = room.Join("alice", c1)
+	_, _, _ = room.Join("bob", c2)
+
+	view := c1.awaitState(t, func(v map[string]any) bool {
+		return v["phase"] == string(PhasePlaying)
+	})
+	players, _ := view["players"].([]any)
+	if len(players) != MaxSeats {
+		t.Fatalf("vue a %d joueurs, attendu %d", len(players), MaxSeats)
+	}
+
+	me, _ := players[0].(map[string]any)
+	hand, ok := me["hand"].([]any)
+	if !ok || len(hand) != rules.HandSize {
+		t.Errorf("main = %v, attendu %d cartes", me["hand"], rules.HandSize)
+	}
+
+	// L'adversaire : on connait la taille de sa main, jamais son contenu.
+	them, _ := players[1].(map[string]any)
+	if _, leaked := them["hand"]; leaked {
+		t.Error("la main de l'adversaire a ete divulguee")
+	}
+	if size, _ := them["hand_size"].(float64); int(size) != rules.HandSize {
+		t.Errorf("hand_size adverse = %v, attendu %d", them["hand_size"], rules.HandSize)
+	}
+
+	// La distribution puise bien dans la copie de cette salle.
+	if total != rules.Deck.Len() {
+		t.Errorf("le paquet partage a ete entame : %d puis %d", total, rules.Deck.Len())
+	}
+}
+
+// Deux salles ouvertes avec les memes regles ne doivent pas se disputer
+// les cartes : chacune travaille sur sa propre copie.
+func TestRoomsDoNotShareDeck(t *testing.T) {
+	rules := testRules()
+
+	for _, code := range []string{"A", "B"} {
+		room := NewRoom(code, rules, testLogger())
+		defer room.Close()
+
+		c := newFakeClient()
+		_, _, _ = room.Join("alice", c)
+		_, _, _ = room.Join("bob", newFakeClient())
+
+		view := c.awaitState(t, func(v map[string]any) bool {
+			return v["phase"] == string(PhasePlaying)
+		})
+		players, _ := view["players"].([]any)
+		me, _ := players[0].(map[string]any)
+		if hand, _ := me["hand"].([]any); len(hand) != rules.HandSize {
+			t.Fatalf("salle %s : main de %d cartes, attendu %d", code, len(hand), rules.HandSize)
+		}
+	}
+}
+
+// Une carte reellement en main doit pouvoir etre jouee : elle quitte la
+// main et apparait sur le plateau.
+func TestPlayCardFromHandSucceeds(t *testing.T) {
+	room := NewRoom("TEST", testRules(), testLogger())
+	defer room.Close()
+
+	c1 := newFakeClient()
+	seat1, _, _ := room.Join("alice", c1)
+	_, _, _ = room.Join("bob", newFakeClient())
+
+	view := c1.awaitState(t, func(v map[string]any) bool {
+		return v["phase"] == string(PhasePlaying)
+	})
+	players, _ := view["players"].([]any)
+	me, _ := players[0].(map[string]any)
+	hand, _ := me["hand"].([]any)
+	first, _ := hand[0].(map[string]any)
+	cardID, _ := first["id"].(string)
+
+	env, _ := protocol.Encode(protocol.TypePlayCard, protocol.PlayCardPayload{CardID: cardID, Zone: "attack"})
+	_ = room.Submit(Command{Seat: seat1, Message: env})
+
+	after := c1.awaitState(t, func(v map[string]any) bool {
+		ps, _ := v["players"].([]any)
+		if len(ps) == 0 {
+			return false
+		}
+		p, _ := ps[0].(map[string]any)
+		board, _ := p["board"].([]any)
+		return len(board) == 1
+	})
+	ps, _ := after["players"].([]any)
+	p, _ := ps[0].(map[string]any)
+	if h, _ := p["hand"].([]any); len(h) != 1 {
+		t.Errorf("main = %d cartes apres avoir joue, attendu 1", len(h))
+	}
+}
+
+// Passer son tour fait piocher : la main se reconstitue.
+func TestEndTurnDrawsACard(t *testing.T) {
+	room := NewRoom("TEST", testRules(), testLogger())
+	defer room.Close()
+
+	c1 := newFakeClient()
+	seat1, _, _ := room.Join("alice", c1)
+	_, _, _ = room.Join("bob", newFakeClient())
+	c1.awaitState(t, func(v map[string]any) bool { return v["phase"] == string(PhasePlaying) })
+
+	env, _ := protocol.Encode(protocol.TypeEndTurn, nil)
+	_ = room.Submit(Command{Seat: seat1, Message: env})
+
+	c1.awaitState(t, func(v map[string]any) bool {
+		ps, _ := v["players"].([]any)
+		if len(ps) == 0 {
+			return false
+		}
+		p, _ := ps[0].(map[string]any)
+		h, _ := p["hand"].([]any)
+		return len(h) == 3 // 2 distribuees + 1 piochee
+	})
 }
