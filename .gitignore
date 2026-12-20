@@ -1,0 +1,9 @@
+# Binaire compile : go build ./... le nomme d'apres le module
+/dinoCardGame
+/bin/
+
+# Fichiers d'environnement
+.env
+
+# Couverture de tests
+*.out
