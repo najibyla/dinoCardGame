@@ -1,4 +1,4 @@
-// Commande client : un client en mode texte pour le serveur the card game.
+// Commande client : un client en mode texte pour le serveur de jeu.
 //
 // Il sert a deux choses. D'abord a jouer sans attendre que le client
 // LOVE 2D sache parler au reseau. Ensuite a eprouver le serveur : il
@@ -32,7 +32,11 @@ const (
 	yellow = "\033[33m"
 	red    = "\033[31m"
 	cyan   = "\033[36m"
-	clear  = "\033[H\033[2J"
+	// 2J efface l'ecran visible, 3J vide l'historique de defilement. Sans
+	// 3J, les redessins successifs s'empilent et des fragments de l'image
+	// precedente restent visibles en remontant — genant a l'usage, et
+	// surtout a l'enregistrement d'une demonstration.
+	clear = "\033[H\033[2J\033[3J"
 )
 
 // ui garde la derniere vue recue. Le mutex protege contre l'entrelacement
@@ -218,7 +222,7 @@ func (u *ui) render() {
 
 	st := u.state
 	if st == nil {
-		b.WriteString(bold + "  the card game — client terminal" + reset + "\n\n")
+		b.WriteString(bold + "  dinoCardGame — client terminal" + reset + "\n\n")
 		if u.notice != "" {
 			b.WriteString("  " + u.notice + "\n")
 		}

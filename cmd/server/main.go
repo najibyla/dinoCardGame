@@ -1,4 +1,4 @@
-// Commande server : le serveur multijoueur de the card game.
+// Commande server : le serveur multijoueur du jeu de cartes.
 //
 // Il fait autorite sur l'etat des parties. Le client LOVE 2D n'envoie que
 // des intentions et affiche ce que le serveur lui renvoie ; aucune regle

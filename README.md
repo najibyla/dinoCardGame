@@ -1,9 +1,17 @@
 # dinoCardGame
 
-An authoritative multiplayer server for **the card game**, a dinosaur card
-battler written in Lua with LÖVE 2D. The client renders; the server decides.
+An authoritative multiplayer server for a two-player card game. The client
+renders; the server decides.
 
-<!-- DEMO: replace with a GIF of two clients playing a turn against each other -->
+It was written for a LÖVE 2D card game of mine, but it knows nothing about
+that game: cards are loaded from a JSON file at startup, and the repository
+ships only a small invented sample deck.
+
+![two players, one server](demo/demo.gif)
+
+*Left: alice. Right: bob. Neither client holds a rule, and neither is ever
+sent the other's hand — `main : 5 cartes, contenu inconnu` is a fact about
+what crossed the wire, not about what the display chooses to show.*
 
 ```
    LÖVE 2D client (Lua)                 server (Go)
@@ -15,7 +23,7 @@ battler written in Lua with LÖVE 2D. The client renders; the server decides.
 
 ## Motivation
 
-I wrote the single-player version of the card game in Lua, and the rules lived
+I wrote the single-player version of my card game in Lua, and the rules lived
 inside the client because there was nobody else to disagree with them. The
 moment a second player is on another machine, that stops working: whoever
 holds the rules holds the truth, and a client you shipped to a stranger is not

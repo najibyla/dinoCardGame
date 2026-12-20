@@ -1,10 +1,14 @@
-.PHONY: build run test lint check clean
+.PHONY: build run client test lint check demo clean
 
 build:
 	go build -o bin/server ./cmd/server
+	go build -o bin/client ./cmd/client
 
-run:
-	go run ./cmd/server -addr :7777
+run: build
+	./bin/server -addr :7777
+
+client: build
+	./bin/client
 
 test:
 	go test ./... -race
@@ -14,6 +18,10 @@ lint:
 
 # Ce que la CI execute, et ce qu'il faut faire passer avant toute fusion.
 check: lint test
+
+# Regenere demo/demo.gif. Demande vhs et tmux.
+demo: build
+	vhs demo/demo.tape
 
 clean:
 	rm -rf bin/
